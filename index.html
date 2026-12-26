@@ -602,6 +602,7 @@ iframe#nl-badge-frame,#nl-badge-frame,.nl-badge-root,[id^="nl-badge"],[class^="n
           <button class="chip" data-cmode="all">累计</button>
         </div>
       </div>
+      <div class="row" style="margin-top:16px"><div class="txt"><div class="nm">自动 +1 跟着计时走</div><div class="ds" id="followHint">开着：点「开始」才加，计时结束就停。关掉：自动一直加，不看计时。</div></div><div class="sw" id="swFollow"></div></div>
     </div>
 
     <div class="sec">声音与触感</div>
@@ -672,7 +673,7 @@ const CATS=['爱情','财富','健康','事业','自我概念','人际关系'];
 const LS='reset_v4';
 function defaultState(){
   return {
-    settings:{wall:'def',wallUrl:'',toneMode:'auto',font:'default',customFont:'',glass:100,sound:true,vibrate:true,volume:70,cardOrder:'fixed',mode:'countdown',autoOn:false,autoSec:3,beep:'tone',beepName:'',countMode:'today'},
+    settings:{wall:'def',wallUrl:'',toneMode:'auto',font:'default',customFont:'',glass:100,sound:true,vibrate:true,volume:70,cardOrder:'fixed',mode:'countdown',autoOn:false,autoSec:3,beep:'tone',beepName:'',countMode:'today',autoFollow:true},
     counts:{}, focus:{}, releases:{}, affDays:{},
     affirmations:[
       {id:'a1',text:'我是稳定的、完整的、被偏爱的',cat:'自我概念'},
@@ -967,11 +968,13 @@ function previewBeep(){
   const c=audio();if(!c)return;
   const src=c.createBufferSource();src.buffer=beepFrame(c,Math.max(.7,Math.max(.3,Number(S.settings.autoSec)||3)));src.connect(c.destination);src.start();
 }
+function autoFollow(){return S.settings.autoFollow!==false}
 function autoAllowed(){
   if(!S.settings.autoOn)return false;
+  if(curView!=='aff'&&curView!=='focus')return false;
+  if(!autoFollow())return true;
   if(curView==='aff')return true;
-  if(curView==='focus')return !!frunning;
-  return false;
+  return !!frunning;
 }
 function autoTick(){
   if(!autoAllowed()){autoLast=0;stopAutoBeep();return}
@@ -980,7 +983,7 @@ function autoTick(){
   let n=Math.floor((now-autoLast)/step);
   if(n<=0)return;
   n=Math.min(n,600);
-  if(curView==='focus'){
+  if(curView==='focus'&&autoFollow()){
     // 倒计时：不许超过这一次计时该有的总数，时间到就停
     if(fMode()==='countdown'){
       if(fRemain()<=0){autoLast=0;stopAutoBeep();$('#fStop').click();return}
@@ -1000,10 +1003,12 @@ function syncAuto(){
     autoTimer=setInterval(()=>autoTick(),autoStepMs());
     autoLast=Date.now();startAutoBeep();
   }
+  const stepTxt=secTxt(S.settings.autoSec||3);
   if($('#swAuto'))$('#swAuto').classList.toggle('on',!!S.settings.autoOn);
-  if($('#autoHint'))$('#autoHint').textContent=S.settings.autoOn?('每 '+secTxt(S.settings.autoSec||3)+' 秒 +1'):'';
+  if($('#autoHint'))$('#autoHint').textContent=S.settings.autoOn?('每 '+stepTxt+' 秒 +1 · '+(autoFollow()?'跟计时走':'一直加')):'';
   if($('#fSwAuto'))$('#fSwAuto').classList.toggle('on',!!S.settings.autoOn);
-  if($('#fAutoHint'))$('#fAutoHint').textContent=!S.settings.autoOn?'关着':(frunning?('每 '+secTxt(S.settings.autoSec||3)+' 秒 +1 · 计时结束就停'):('每 '+secTxt(S.settings.autoSec||3)+' 秒 +1 · 点「开始」才响'));
+  if($('#swFollow'))$('#swFollow').classList.toggle('on',autoFollow());
+  if($('#fAutoHint'))$('#fAutoHint').textContent=!S.settings.autoOn?'关着':(!autoFollow()?('每 '+stepTxt+' 秒 +1 · 一直加，不看计时'):(frunning?('每 '+stepTxt+' 秒 +1 · 计时结束就停'):('每 '+stepTxt+' 秒 +1 · 点「开始」才响')));
   const BEAT_STEPS=[0.5,1,1.5,2,3,5,10,20,30,60];
   ['#fAutoChips','#autoChips'].forEach(sel=>{
     const el=$(sel);if(!el)return;
@@ -1152,6 +1157,7 @@ document.addEventListener('click',e=>{
   S.settings.autoSec=v;save();syncAuto();$('#autoCustom').value='';toast('每 '+secTxt(v)+' 秒加一次');
 });
 $('#swAuto').addEventListener('click',()=>{S.settings.autoOn=!S.settings.autoOn;save();syncAuto();toast(S.settings.autoOn?'自动 +1 开了':'自动 +1 停了')});
+$('#swFollow').addEventListener('click',()=>{S.settings.autoFollow=!autoFollow();save();syncAuto();toast(autoFollow()?'自动 +1 改成跟计时走':'自动 +1 改成一直加，不看计时')});
 $('#autoChips').addEventListener('click',e=>{const c=e.target.closest('[data-asec]');if(!c)return;S.settings.autoSec=+c.dataset.asec;save();syncAuto();toast('每 '+S.settings.autoSec+' 秒加一次')});
 $('#btnResetToday').addEventListener('click',()=>{
   const allMode=S.settings.countMode==='all';
@@ -1521,12 +1527,20 @@ function renderStats(){
   const max=Math.max(1,...sum);
   $('#bars').innerHTML=S.cats.map((c,i)=>'<div class="b"><div class="h"><span>#'+c+'</span><span>'+sum[i]+' 次</span></div><div class="t"><i style="width:'+(sum[i]/max*100)+'%"></i></div></div>').join('');
   if($('#statModeChips'))$$('#statModeChips .chip').forEach(b=>b.classList.toggle('on',b.dataset.scmode===(S.settings.countMode||'today')));
-  const rank=S.affirmations.map(a=>({a:a,n:affNum(a.id)})).sort((x,y)=>y.n-x.n);
+  const rank=S.affirmations.map(a=>({txt:a.text,cat:a.cat,n:affNum(a.id)})).filter(x=>x.n>0).sort((x,y)=>y.n-x.n);
+  // 老版本只按分类记过账，这些次数分不出是哪一句，单独列一行，别装成有句子
+  S.cats.forEach(c=>{
+    const total=allMode?catCountAll(c):catCount(c);
+    const used=S.affirmations.filter(a=>a.cat===c).reduce((s,a)=>s+affNum(a.id),0);
+    const left=total-used;
+    if(left>0)rank.push({txt:'早期记录（没分到句子）',cat:c,n:left});
+  });
+  rank.sort((x,y)=>y.n-x.n);
   $('#affRank').innerHTML=rank.length?rank.map(x=>'<div style="display:flex;gap:9px;align-items:flex-start;padding:10px 2px;border-bottom:1px solid rgba(255,255,255,.10)">'+
-    '<span style="flex:0 0 auto;font-size:12px;opacity:.66;padding-top:2px">#'+esc(x.a.cat)+'</span>'+
-    '<span style="flex:1;font-size:14px;line-height:1.4;'+(x.n?'':'opacity:.42')+'">'+esc(x.a.text)+'</span>'+
+    '<span style="flex:0 0 auto;font-size:12px;opacity:.66;padding-top:2px">#'+esc(x.cat)+'</span>'+
+    '<span style="flex:1;font-size:14px;line-height:1.4">'+esc(x.txt)+'</span>'+
     '<span style="flex:0 0 auto;font-size:13px;padding-top:1px">'+x.n+' 次</span></div>').join('')
-    :'<div class="ptag" style="text-align:center">还没有句子</div>';
+    :'<div class="ptag" style="text-align:center">这两天还没有念过，念一句这儿就有数了</div>';
   $('#logList').innerHTML=S.releaseLog.length?S.releaseLog.slice(0,12).map(l=>{
     const dt=new Date(l.t);const mm=pad(dt.getMonth()+1)+'/'+pad(dt.getDate())+' '+pad(dt.getHours())+':'+pad(dt.getMinutes());
     const wn=(WANTS.find(w=>w.k===l.want)||{}).n||'';
@@ -1539,7 +1553,8 @@ function renderSettings(){
   const st=S.settings;
   if($('#beepChips'))$$('#beepChips .chip').forEach(c=>c.classList.toggle('on',(st.beep||'tone')===c.dataset.beep));
   if($('#beepName'))$('#beepName').textContent=st.beepName?('用你自己的：'+st.beepName):'';
-  $('#swSound').classList.toggle('on',!!st.sound);
+  if($('#swSound'))$('#swSound').classList.toggle('on',!!st.sound);
+  if($('#swFollow'))$('#swFollow').classList.toggle('on',st.autoFollow!==false);
   $('#swVibe').classList.toggle('on',!!st.vibrate);
   $('#swOrder').classList.toggle('on',st.cardOrder==='fixed');
   $('#swUp').classList.toggle('on',st.mode==='countup');
