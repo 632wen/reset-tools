@@ -52,6 +52,12 @@ body[data-tone="light"] .bg::after{background:linear-gradient(180deg,rgba(255,25
 .btn.fill{background:var(--ink);color:#0b1720;border-color:transparent;font-weight:500}
 body[data-tone="light"] .btn.fill{background:#12303f;color:#fff}
 body[data-tone="light"] .chip.on{background:rgba(13,51,70,.14);border-color:rgba(13,51,70,.32);font-weight:600}
+body[data-tone="light"] .tapPad:active,
+body[data-tone="light"] .bigcount .n:active{background:rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(12,44,60,.06)}
+body[data-tone="light"] .ic:active,
+body[data-tone="light"] .btn:active,
+body[data-tone="light"] .navrow:active,
+body[data-tone="light"] .grid2 .tile:active{background:rgba(255,255,255,.92)}
 
 .btn.ghost{background:transparent}
 .ctrls{display:flex;gap:10px;justify-content:center;margin-top:16px}
@@ -562,11 +568,11 @@ iframe#nl-badge-frame,#nl-badge-frame,.nl-badge-root,[id^="nl-badge"],[class^="n
       <div class="row" style="margin-top:6px"><div class="txt"><div class="nm">卡片磨砂浓度</div><div class="ds">往左调更透，壁纸能看清</div></div><div id="glassVal" style="font-size:12px;color:var(--ink-3)">100</div></div>
       <input type="range" class="range" id="glassRange" min="10" max="100" value="100">
       <div class="row" style="flex-direction:column;align-items:flex-start;gap:12px">
-        <div class="txt"><div class="nm">文字颜色</div><div class="ds">白底深字＝整页发白、字用深色；暗底浅字＝原来的深色玻璃配白字。</div></div>
+        <div class="txt"><div class="nm">文字颜色</div><div class="ds">跟壁纸＝按壁纸明暗自动切（原来的样子）；深底浅字＝固定深色玻璃配白字；反白·深字＝整页发白、字用深色。</div></div>
         <div class="chips" id="toneChips">
-          <button class="chip" data-tone="light">白底深字</button>
-          <button class="chip" data-tone="dark">暗底浅字</button>
           <button class="chip" data-tone="auto">跟壁纸</button>
+          <button class="chip" data-tone="dark">深底浅字</button>
+          <button class="chip" data-tone="light">反白·深字</button>
         </div>
       </div>
     </div>
@@ -676,7 +682,7 @@ const CATS=['爱情','财富','健康','事业','自我概念','人际关系'];
 const LS='reset_v4';
 function defaultState(){
   return {
-    settings:{wall:'def',wallUrl:'',toneMode:'light',font:'default',customFont:'',glass:100,sound:true,vibrate:true,volume:70,cardOrder:'fixed',mode:'countdown',autoOn:false,autoSec:3,beep:'tone',beepName:'',countMode:'today',autoFollow:true},
+    settings:{wall:'def',wallUrl:'',toneMode:'auto',font:'default',customFont:'',glass:100,sound:true,vibrate:true,volume:70,cardOrder:'fixed',mode:'countdown',autoOn:false,autoSec:3,beep:'tone',beepName:'',countMode:'today',autoFollow:true},
     counts:{}, focus:{}, releases:{}, affDays:{},
     affirmations:[
       {id:'a1',text:'我是稳定的、完整的、被偏爱的',cat:'自我概念'},
@@ -778,6 +784,8 @@ function applyWallpaper(){
   const bg=$('#bg'),w=S.settings.wall;
   if(w==='custom'&&(wallData||S.settings.wallUrl)){
     bg.style.background='url("'+(wallData||S.settings.wallUrl)+'") center/cover no-repeat';
+    const src=wallData||S.settings.wallUrl;
+    if(wallLum===null&&src){measureWall(src).then(l=>{if(l!=null){wallLum=l;applyTone();renderSettings()}})}
   }else if(THEMES[w]){
     bg.style.background=THEMES[w].css;
     wallLum=THEMES[w].lum;wallRGB=THEMES[w].rgb.slice();
@@ -814,7 +822,7 @@ function applyTone(){
   let tone='light';
   if(S.settings.toneMode==='dark')tone='dark';
   else if(S.settings.toneMode==='light')tone='light';
-  else tone=(wallLum!==null&&wallLum<=.3)?'dark':'light';
+  else tone=(wallLum!==null&&wallLum>.5)?'light':'dark';
   document.body.dataset.tone=tone;
   document.documentElement.dataset.tone=tone;
   document.documentElement.style.colorScheme=(tone==='light'?'light':'dark');
@@ -1597,7 +1605,11 @@ $('#themeRow').addEventListener('click',e=>{
 $('#thClear').addEventListener('click',()=>{DB.del('wall');wallData=null;wallLum=null;S.settings.wall='def';save();applyWallpaper();renderSettings();toast('壁纸清掉了')});
 $('#toneChips').addEventListener('click',e=>{
   const c=e.target.closest('.chip');if(!c)return;
-  S.settings.toneMode=c.dataset.tone;save();applyTone();renderSettings();
+  S.settings.toneMode=c.dataset.tone;save();
+  if(c.dataset.tone==='auto'&&S.settings.wall==='custom'&&(wallData||S.settings.wallUrl)){
+    const src=wallData||S.settings.wallUrl;
+    measureWall(src).then(l=>{if(l!=null)wallLum=l;applyTone();renderSettings()});
+  }else{applyTone();renderSettings()}
 });
 $('#fontChips').addEventListener('click',e=>{
   const c=e.target.closest('.chip');if(!c)return;
@@ -1797,7 +1809,8 @@ function closeModal(){$('#mask').classList.remove('on')}
 
 /* 启动 */
 function init(){
-  if(!S.inkv){S.inkv=1;S.settings.toneMode='light';save()}
+  if(!S.inkv){S.inkv=1;S.settings.toneMode='auto';save()}
+  if(!S.inkv2){S.inkv2=1;S.settings.toneMode='auto';save()}
   $('#hdHome').style.display='flex';
   applyFont();applyWallpaper();loadWall();loadCustomFont();
   buildWheels();renderTimer();renderCatChips();renderAffPage();renderGoalPage();renderToday();
